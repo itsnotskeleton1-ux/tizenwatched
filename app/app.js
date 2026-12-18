@@ -140,8 +140,28 @@
     if (!relayEnabled() || !isHttpUrl(url)) return url;
     return relayBase() + '/fetch?url=' + encodeURIComponent(url);
   }
-  function relayFetch(url, opts) {
-    if (!relayEnabled() || !isHttpUrl(url)) return fetch(url, opts);
+  function isLoopbackUrl(u) {
+    var m = /^https?:\/\/(\[[^\]]+\]|[^\/:?#]+)/i.exec(String(u || ''));
+    if (!m) return false;
+    var h = m[1].toLowerCase();
+    if (h === 'localhost' || /\.localhost$/.test(h)) return true;
+    return h === '[::1]' || /^127\./.test(h);
+  }
+  function isPrivateUrl(u) {
+    var m = /^https?:\/\/(\[[^\]]+\]|[^\/:?#]+)/i.exec(String(u || ''));
+    if (!m) return false;
+    var h = m[1].toLowerCase();
+    if (h.charAt(0) === '[') return true;
+    var ip = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+    if (!ip) return false;
+    var a = parseInt(ip[1], 10), b = parseInt(ip[2], 10);
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 169 && b === 254) return true;
+    return false;
+  }
+  function fetchViaRelay(url, opts) {
     opts = opts || {};
     var srcH = opts.headers || {};
     var hdrs = {}, ct = '';
@@ -163,6 +183,19 @@
         text: function () { return res.text(); },
         json: function () { return res.json(); }
       };
+    });
+  }
+  function relayFetch(url, opts) {
+    if (!isHttpUrl(url) || isLoopbackUrl(url) || isPrivateUrl(url)) return fetch(url, opts);
+    return fetchViaRelay(url, opts).catch(function () {
+      // Relay service may still be starting when the app opens; retry once.
+      return new Promise(function (resolve) { setTimeout(resolve, 800); }).then(function () {
+        return fetchViaRelay(url, opts);
+      });
+    }).catch(function () {
+      // VPN on: no direct fallback (kill switch). VPN off: try direct.
+      if (relayEnabled()) throw new Error('VPN relay is not reachable at ' + relayBase());
+      return fetch(url, opts);
     });
   }
   function isLocalHost(host) {
