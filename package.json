@@ -1,0 +1,30 @@
+{
+  "name": "tizenwatched",
+  "version": "0.1.0",
+  "description": "Watched-style client for Samsung Tizen TVs (TizenBrew app module). Uses MediaURL/Watched addons.",
+  "license": "MIT",
+  "packageType": "app",
+  "appName": "Watched",
+  "appPath": "app/index.html",
+  "serviceFile": "service/index.js",
+  "keys": [
+    "MediaPlayPause",
+    "MediaPlay",
+    "MediaPause",
+    "MediaStop",
+    "MediaRewind",
+    "MediaFastForward",
+    "ColorF0Red",
+    "ColorF1Green",
+    "ColorF2Yellow",
+    "ColorF3Blue"
+  ],
+  "files": [
+    "app/index.html",
+    "app/style.css",
+    "app/mediaurl.js",
+    "app/app.js",
+    "app/hls.min.js",
+    "service/index.js"
+  ]
+}
