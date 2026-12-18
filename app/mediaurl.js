@@ -420,7 +420,7 @@
       if (typeof d.id === 'string' && (typeof d.name === 'string' || (d.name && typeof d.name === 'object'))) {
         return { kind: 'addon', props: d, url: res.url || url };
       }
-      throw new Error('Not a MediaURL addon');
+      throw new Error('Not a MediaURL response (HTTP ' + res.status + (d && d.error ? ': ' + d.error : '') + ')');
     });
   }
 

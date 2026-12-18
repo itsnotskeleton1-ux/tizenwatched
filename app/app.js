@@ -7,7 +7,7 @@
 
   var M = window.MediaURL;
   var STORAGE_KEY = 'tizenwatched.v1';
-  var APP_VERSION = '0.1.0';
+  var APP_VERSION = '0.1.2';
 
   // Block WebRTC so the page cannot make direct peer connections (leak guard).
   try {
@@ -248,6 +248,18 @@
     if (!st.vpn) return 'Relay is on (VPN off)';
     if (st.ready) return 'VPN tunnel ready';
     return 'VPN offline' + (st.lastError ? ' (' + st.lastError + ')' : '');
+  }
+  function relayDiagText() {
+    return new Promise(function (resolve) {
+      var done = false;
+      function fin(t) { if (!done) { done = true; resolve(t); } }
+      setTimeout(function () { fin('relay: timeout'); }, 3000);
+      try {
+        fetch(relayBase() + '/status').then(function (r) { return r.json(); }).then(function (st) {
+          fin('relay ok, node ' + (st.node || '?') + (st.vpn ? (st.ready ? ', VPN ready' : ', VPN not ready') : ', VPN off'));
+        }, function () { fin('relay not reachable'); });
+      } catch (e) { fin('relay error'); }
+    });
   }
   function isVisible(el) {
     if (!el || !el.getBoundingClientRect) return false;
@@ -999,9 +1011,12 @@
     M.discoverAddons(value, state.settings).then(function (res) {
       desc.adding = false;
       if (!res.addons || !res.addons.length) {
-        desc.status = 'No add-on found at "' + value + '". ' + (res.errors && res.errors.length ? res.errors[0] : '');
-        desc.statusType = 'error';
-        render();
+        var errText = res.errors && res.errors.length ? res.errors.slice(0, 2).join(' | ') : '';
+        relayDiagText().then(function (diag) {
+          desc.status = 'No add-on found at "' + value + '". ' + errText + ' [' + diag + ']';
+          desc.statusType = 'error';
+          render();
+        });
         return;
       }
       var added = [], updated = [];
@@ -1236,10 +1251,10 @@
       syncRelay(on, on);
     });
     var relayStatus = $('relay-status');
-    if (relayStatus && s.relay) {
+    if (relayStatus) {
       fetch(relayBase() + '/status').then(function (r) { return r.json(); }).then(function (st) {
         var el = $('relay-status');
-        if (el) el.textContent = 'Relay: ' + relayStatusText(st);
+        if (el) el.textContent = 'Relay: ' + relayStatusText(st) + ' (node ' + (st.node || '?') + ')';
       }, function () {
         var el = $('relay-status');
         if (el) el.textContent = 'Relay not reachable at ' + relayBase();
