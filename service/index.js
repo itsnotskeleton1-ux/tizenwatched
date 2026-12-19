@@ -37,6 +37,7 @@
   }
 
   var RELAY_PORT = firstNum(env.TW_RELAY_PORT, 9180);
+  var RELAY_HOST = env.TW_RELAY_HOST || '127.0.0.1';
   var READY_URL = env.TW_READY_URL || 'http://127.0.0.1:9080/readyz';
   var CHECK_MS = firstNum(env.TW_CHECK_MS, 3000);
   var DATA_DIR = env.TW_DATA_DIR || defaultDataDir();
@@ -703,6 +704,11 @@
 
   var server = http.createServer(function (req, res) {
     setCors(res);
+    // When bound to the LAN, only private/loopback clients may use the relay.
+    try {
+      var remote = String((req.socket && req.socket.remoteAddress) || '');
+      if (!isPrivateHost(remote)) return json(res, 403, { error: 'Forbidden' });
+    } catch (e) {}
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
     var parsed;
     try { parsed = urlMod.parse(req.url || '/', true); } catch (e) { return json(res, 400, { error: 'Bad request URL' }); }
@@ -745,7 +751,7 @@
   server.on('error', function (e) {
     try { console.log('TizenWatched relay error: ' + (e && e.code ? e.code : 'failed')); } catch (e2) {}
   });
-  server.listen(RELAY_PORT, '127.0.0.1', function () {
-    try { console.log('TizenWatched relay on 127.0.0.1:' + RELAY_PORT + ' (vpn=' + cfg.vpn + ')'); } catch (e) {}
+  server.listen(RELAY_PORT, RELAY_HOST, function () {
+    try { console.log('TizenWatched relay on ' + RELAY_HOST + ':' + RELAY_PORT + ' (vpn=' + cfg.vpn + ')'); } catch (e) {}
   });
 })();
