@@ -24,6 +24,7 @@
     "app/style.css",
     "app/mediaurl.js",
     "app/app.js",
+    "app/app.v102.js",
     "app/hls.min.js",
     "service/index.js"
   ]
