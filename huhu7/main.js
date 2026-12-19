@@ -44,6 +44,48 @@
   w.__twHuhuModuleLoaded = true;
 
   /* ---------------------------------------------------------------- */
+  /* TV keyboard for text boxes                                        */
+  /* ---------------------------------------------------------------- */
+
+  // On a TV, the on-screen keyboard opens only on a real OK press on an
+  // editable box. The site marks its TV text boxes as read-only and blocks OK,
+  // then refocuses the box with script. So the keyboard never opens.
+  // Fix: on the first OK, make the box editable and let the OK key go to the TV.
+  function editableField(el) {
+    try {
+      if (!el || !el.tagName) return null;
+      var tag = String(el.tagName).toUpperCase();
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA') return null;
+      if (tag === 'INPUT' && String(el.type || '').toLowerCase() === 'range') return null;
+      return el;
+    } catch (e) { return null; }
+  }
+  function onTvTextKey(e) {
+    try {
+      if (!e || e.isTrusted === false) return;
+      var kc = e.keyCode || e.which || 0;
+      if (kc === 65376 || kc === 65385) return; // TV keyboard Done / Cancel
+      if (!(kc === 13 || e.key === 'Enter')) return;
+      var el = editableField(e.target);
+      if (!el) return;
+      if (el.__twTvTyping === true) return; // already typing: let the site submit / exit
+      el.__twTvTyping = true;
+      if (el.hasAttribute('readonly')) el.removeAttribute('readonly');
+      try { el.classList.add('input-active'); } catch (e2) {}
+      try { e.stopImmediatePropagation(); } catch (e2) {}
+      // Do not preventDefault: the TV needs the real OK press to open its keyboard.
+    } catch (e3) {}
+  }
+  function onTvTextBlur(e) {
+    try {
+      var el = editableField(e.target);
+      if (el) el.__twTvTyping = false;
+    } catch (e2) {}
+  }
+  try { w.addEventListener('keydown', onTvTextKey, true); } catch (e) {}
+  try { w.addEventListener('focusout', onTvTextBlur, true); } catch (e) {}
+
+  /* ---------------------------------------------------------------- */
   /* VPN relay routing (laptop relay on the local network)             */
   /* ---------------------------------------------------------------- */
 
