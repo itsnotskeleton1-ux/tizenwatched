@@ -7,7 +7,7 @@
 
   var M = window.MediaURL;
   var STORAGE_KEY = 'tizenwatched.v1';
-  var APP_VERSION = '0.1.2';
+  var APP_VERSION = '0.1.3';
 
   // Block WebRTC so the page cannot make direct peer connections (leak guard).
   try {
@@ -1008,44 +1008,64 @@
     desc.statusType = 'info';
     if (input) input.blur();
     render();
-    M.discoverAddons(value, state.settings).then(function (res) {
-      desc.adding = false;
-      if (!res.addons || !res.addons.length) {
-        var errText = res.errors && res.errors.length ? res.errors.slice(0, 2).join(' | ') : '';
-        relayDiagText().then(function (diag) {
-          desc.status = 'No add-on found at "' + value + '". ' + errText + ' [' + diag + ']';
-          desc.statusType = 'error';
-          render();
-        });
-        return;
-      }
-      var added = [], updated = [];
-      res.addons.forEach(function (a) {
-        var existing = -1;
-        for (var i = 0; i < state.addons.length; i++) if (state.addons[i].props.id === a.props.id) { existing = i; break; }
-        if (existing !== -1) {
-          var wasEnabled = state.addons[existing].enabled;
-          state.addons[existing] = a;
-          state.addons[existing].enabled = wasEnabled;
-          updated.push(trName(a.props.name) || a.props.id);
-        } else {
-          state.addons.push(a);
-          added.push(trName(a.props.name) || a.props.id);
+    function look(allowSigRetry) {
+      M.discoverAddons(value, state.settings).then(function (res) {
+        desc.adding = false;
+        if (!res.addons || !res.addons.length) {
+          var errs = res.errors || [];
+          var joined = errs.join(' | ');
+          // A wrong saved signature makes some add-ons reject every request. Clear it and retry once.
+          if (allowSigRetry && state.settings.signature && joined.toLowerCase().indexOf('signature') !== -1) {
+            state.settings.signature = '';
+            saveState();
+            desc.status = 'The saved add-on signature was rejected. It is cleared now. Trying again …';
+            desc.statusType = 'info';
+            render();
+            look(false);
+            return;
+          }
+          var shown = [];
+          for (var i = 0; i < errs.length && shown.length < 3; i++) {
+            if (!/\/: Not a MediaURL response \(HTTP 404\)$/.test(errs[i])) shown.push(errs[i]);
+          }
+          if (!shown.length) shown = errs.slice(0, 2);
+          var errText = shown.join(' | ');
+          relayDiagText().then(function (diag) {
+            desc.status = 'No add-on found at "' + value + '". ' + errText + ' [' + diag + ']';
+            desc.statusType = 'error';
+            render();
+          });
+          return;
         }
+        var added = [], updated = [];
+        res.addons.forEach(function (a) {
+          var existing = -1;
+          for (var i = 0; i < state.addons.length; i++) if (state.addons[i].props.id === a.props.id) { existing = i; break; }
+          if (existing !== -1) {
+            var wasEnabled = state.addons[existing].enabled;
+            state.addons[existing] = a;
+            state.addons[existing].enabled = wasEnabled;
+            updated.push(trName(a.props.name) || a.props.id);
+          } else {
+            state.addons.push(a);
+            added.push(trName(a.props.name) || a.props.id);
+          }
+        });
+        saveState();
+        ui.homeDirty = true;
+        desc.inputValue = '';
+        var msg = added.length ? 'Added: ' + added.join(', ') : 'Updated: ' + updated.join(', ');
+        desc.status = msg;
+        desc.statusType = 'ok';
+        render();
+      }, function (err) {
+        desc.adding = false;
+        desc.status = 'Error: ' + (err && err.message ? err.message : String(err));
+        desc.statusType = 'error';
+        render();
       });
-      saveState();
-      ui.homeDirty = true;
-      desc.inputValue = '';
-      var msg = added.length ? 'Added: ' + added.join(', ') : 'Updated: ' + updated.join(', ');
-      desc.status = msg;
-      desc.statusType = 'ok';
-      render();
-    }, function (err) {
-      desc.adding = false;
-      desc.status = 'Error: ' + (err && err.message ? err.message : String(err));
-      desc.statusType = 'error';
-      render();
-    });
+    }
+    look(true);
   }
 
   function refreshAddon(index) {

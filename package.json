@@ -1,6 +1,6 @@
 {
   "name": "tizenwatched",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Watched-style client for Samsung Tizen TVs (TizenBrew app module). Uses MediaURL/Watched addons.",
   "license": "MIT",
   "packageType": "app",
@@ -25,6 +25,7 @@
     "app/mediaurl.js",
     "app/app.js",
     "app/app.v102.js",
+    "app/app.v103.js",
     "app/hls.min.js",
     "service/index.js"
   ]
