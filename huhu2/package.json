@@ -1,0 +1,18 @@
+{
+  "name": "tizenwatched-huhu-website-v2",
+  "version": "1.0.2",
+  "description": "Loads the HUHU.TO TV website in TizenBrew, with Back/Guide exit.",
+  "license": "MIT",
+  "packageType": "mods",
+  "appName": "HUHU.TO",
+  "websiteURL": "http://huhu.to/",
+  "main": "main.js",
+  "keys": [
+    "MediaPlayPause",
+    "MediaPlay",
+    "MediaPause",
+    "MediaStop",
+    "MediaRewind",
+    "MediaFastForward"
+  ]
+}
