@@ -5,7 +5,7 @@
   "license": "MIT",
   "packageType": "mods",
   "appName": "HUHU.TO",
-  "websiteURL": "https://huhu.to/",
+  "websiteURL": "http://huhu.to/",
   "main": "main.js",
   "keys": [
     "MediaPlayPause",
