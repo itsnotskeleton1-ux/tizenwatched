@@ -1,0 +1,1 @@
+/* HUHU.TO website module for TizenBrew. No page changes are needed. */
