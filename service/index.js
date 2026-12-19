@@ -625,6 +625,102 @@
     });
   }
 
+  /* ---------------------------------------------------------------- */
+  /* HUHU.TO site proxy (same-origin page for the TV browser)         */
+  /* ---------------------------------------------------------------- */
+
+  var SITE_ORIGIN = 'https://huhu.to';
+
+  function rewriteSiteLocation(loc) {
+    if (!loc) return loc;
+    var s = String(loc);
+    var low = s.toLowerCase();
+    var hosts = ['https://huhu.to', 'http://huhu.to', 'https://www.huhu.to', 'http://www.huhu.to'];
+    for (var i = 0; i < hosts.length; i++) {
+      if (low === hosts[i]) return '/';
+      if (low.indexOf(hosts[i] + '/') === 0) return s.slice(hosts[i].length);
+    }
+    return s;
+  }
+
+  function proxySite(req, res) {
+    var method = String(req.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
+      return json(res, 405, { error: 'Method not allowed' });
+    }
+    var target = SITE_ORIGIN + (req.url || '/');
+    var headers = {};
+    var srcH = (req && req.headers) || {};
+    var keep = ['accept', 'accept-language', 'user-agent', 'cookie', 'range', 'content-type', 'if-none-match', 'if-modified-since', 'cache-control'];
+    for (var i = 0; i < keep.length; i++) {
+      if (srcH[keep[i]] !== undefined) headers[keep[i]] = String(srcH[keep[i]]);
+    }
+    try {
+      if (srcH.origin) headers['Origin'] = SITE_ORIGIN;
+      if (srcH.referer) {
+        var mRef = /^https?:\/\/[^\/]+(\/.*)?$/i.exec(String(srcH.referer));
+        if (mRef) headers['Referer'] = SITE_ORIGIN + (mRef[1] || '/');
+      }
+    } catch (e) {}
+    function run(body) {
+      fetchUpstream(target, { method: method, headers: headers, body: body }, 0, function (err, up, finalUrl) {
+        if (err) return json(res, err.status || 502, { error: err.message });
+        var ct = String(up.headers['content-type'] || '');
+        var finalPath = '';
+        try { finalPath = urlMod.parse(finalUrl || target).pathname || ''; } catch (e) {}
+        var isM3u8 = /mpegurl/i.test(ct) || /\.m3u8$/i.test(finalPath);
+        if (isM3u8 && (up.statusCode === 200 || up.statusCode === 206) && method !== 'HEAD') {
+          var chunks = [], total = 0, stopped = false;
+          up.on('data', function (c) {
+            if (stopped) return;
+            total += c.length;
+            if (total > M3U8_LIMIT) {
+              stopped = true;
+              try { up.destroy(); } catch (e) {}
+              return json(res, 502, { error: 'Playlist too large' });
+            }
+            chunks.push(c);
+          });
+          up.on('end', function () {
+            if (stopped) return;
+            var text = Buffer.concat(chunks).toString('utf8');
+            var out = rewriteM3u8(text, finalUrl || target, '');
+            res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' });
+            res.end(out);
+          });
+          up.on('error', function () {
+            if (stopped) return;
+            stopped = true;
+            json(res, 502, { error: 'Upstream response error' });
+          });
+          return;
+        }
+        var outHeaders = {};
+        var pass = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'last-modified', 'etag'];
+        for (var j = 0; j < pass.length; j++) {
+          if (up.headers[pass[j]] !== undefined) outHeaders[pass[j]] = up.headers[pass[j]];
+        }
+        try {
+          if (up.headers['set-cookie']) outHeaders['Set-Cookie'] = up.headers['set-cookie'];
+          if (up.headers.location) outHeaders['Location'] = rewriteSiteLocation(up.headers.location);
+        } catch (e) {}
+        res.writeHead(up.statusCode || 502, outHeaders);
+        up.pipe(res);
+        up.on('error', function () { try { res.destroy(); } catch (e) {} });
+        res.on('close', function () { try { up.destroy(); } catch (e) {} });
+      });
+    }
+    if (method === 'POST') {
+      readBody(req, BODY_LIMIT, function (e, body) {
+        if (e) return json(res, e.status || 400, { error: e.message });
+        run(body);
+      });
+    } else {
+      req.resume();
+      run(null);
+    }
+  }
+
   function applyConfig(body) {
     if (!body || typeof body !== 'object') return;
     if (typeof body.vpn === 'boolean') cfg.vpn = body.vpn;
@@ -715,7 +811,12 @@
     var pathname = parsed.pathname || '/';
     var query = parsed.query || {};
     try {
-      if (req.method === 'GET' && (pathname === '/status' || pathname === '/')) return json(res, 200, statusObj());
+      if (req.method === 'GET' && pathname === '/status') return json(res, 200, statusObj());
+      if (req.method === 'GET' && pathname === '/') {
+        var accept = String((req.headers && req.headers.accept) || '');
+        if (/text\/html/i.test(accept)) return proxySite(req, res);
+        return json(res, 200, statusObj());
+      }
       if (req.method === 'GET' && pathname === '/probe') return json(res, 200, probeObj());
       if (req.method === 'POST' && pathname === '/config') {
         return readBody(req, 1024 * 1024, function (e, buf) {
@@ -736,6 +837,10 @@
       }
       if ((req.method === 'GET' || req.method === 'POST') && pathname === '/fetch') return handleFetch(req, res, query);
       if (req.method === 'GET' && pathname === '/stream') return handleStream(req, res, query);
+      var reserved = { '/status': 1, '/probe': 1, '/config': 1, '/wg': 1, '/fetch': 1, '/stream': 1 };
+      if (!reserved[pathname] && (req.method === 'GET' || req.method === 'HEAD' || req.method === 'POST')) {
+        return proxySite(req, res);
+      }
       return json(res, 404, { error: 'Not found' });
     } catch (e) {
       try { json(res, 500, { error: 'Relay error' }); } catch (e2) {}
