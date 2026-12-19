@@ -1,6 +1,6 @@
 {
   "name": "tizenwatched-huhu-website-v7",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Loads the HUHU.TO TV website from the laptop relay in TizenBrew. Back/Xbox Guide exits to the TV home screen. Site traffic goes through the laptop VPN relay.",
   "license": "MIT",
   "packageType": "mods",

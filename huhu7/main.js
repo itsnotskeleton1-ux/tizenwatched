@@ -244,9 +244,15 @@
   } catch (e) {}
 
   // Small status badge so you can see if the VPN path is active on the TV.
+  // Show it for 5 seconds when the state changes, then hide it. It comes back
+  // only when the state changes again (VPN off, relay offline, VPN on again).
+  var BADGE_SHOW_MS = 5000;
+  var badgeHideTimer = 0;
+  var lastBadgeState = '';
+
   function showBadge(text, ok) {
     try {
-      if (!document.body) return;
+      if (!document.body) return false;
       var el = document.getElementById('twVpnBadge');
       if (!el) {
         el = document.createElement('div');
@@ -256,7 +262,19 @@
       }
       el.style.background = ok ? '#17803d' : '#a11a1a';
       el.textContent = text;
-    } catch (e) {}
+      el.style.display = 'block';
+      if (badgeHideTimer) clearTimeout(badgeHideTimer);
+      badgeHideTimer = setTimeout(function () {
+        badgeHideTimer = 0;
+        try {
+          var b = document.getElementById('twVpnBadge');
+          if (b) b.style.display = 'none';
+        } catch (e) {}
+      }, BADGE_SHOW_MS);
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   function pollStatus() {
@@ -264,11 +282,14 @@
     nativeFetch(RELAY + '/status', { credentials: 'omit' }).then(function (r) {
       return r.json();
     }).then(function (s) {
-      if (s && s.vpn && s.ready) showBadge('VPN ON', true);
-      else if (s && s.vpn) showBadge('VPN STARTING...', false);
-      else showBadge('VPN OFF', false);
+      var state, text, ok;
+      if (s && s.vpn && s.ready) { state = 'on'; text = 'VPN ON'; ok = true; }
+      else if (s && s.vpn) { state = 'starting'; text = 'VPN STARTING...'; ok = false; }
+      else { state = 'off'; text = 'VPN OFF'; ok = false; }
+      if (state !== lastBadgeState && showBadge(text, ok)) lastBadgeState = state;
     }).catch(function () {
-      showBadge('VPN RELAY OFFLINE', false);
+      var state = 'offline';
+      if (state !== lastBadgeState && showBadge('VPN RELAY OFFLINE', false)) lastBadgeState = state;
     });
   }
   function startBadge() {
