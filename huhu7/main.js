@@ -44,13 +44,12 @@
   w.__twHuhuModuleLoaded = true;
 
   /* ---------------------------------------------------------------- */
-  /* TV keyboard for text boxes                                        */
+  /* TV keyboard for text boxes (our own on-screen keyboard)           */
   /* ---------------------------------------------------------------- */
 
-  // On a TV, the on-screen keyboard opens only on a real OK press on an
-  // editable box. The site marks its TV text boxes as read-only and blocks OK,
-  // then refocuses the box with script. So the keyboard never opens.
-  // Fix: on the first OK, make the box editable and let the OK key go to the TV.
+  // The TV keyboard does not open for this site. So the module has its own
+  // on-screen keyboard. Press OK on a text box to open it. Use the arrows to
+  // move and OK to type. Back closes it.
   function editableField(el) {
     try {
       if (!el || !el.tagName) return null;
@@ -60,44 +59,174 @@
       return el;
     } catch (e) { return null; }
   }
+
+  var KB_ROWS = [
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+    ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+    ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
+    ['{shift}', 'z', 'x', 'c', 'v', 'b', 'n', 'm', '{del}'],
+    ['{space}', '{clear}', '{cancel}', '{done}']
+  ];
+  var KB_LABEL = {
+    '{shift}': 'SHIFT', '{del}': 'DEL', '{space}': 'SPACE',
+    '{clear}': 'CLEAR', '{cancel}': 'CANCEL', '{done}': 'DONE'
+  };
+  var kb = { open: false, el: null, text: '', shift: false, r: 1, c: 0, root: null, cells: [], preview: null };
+
+  function buildKb() {
+    if (kb.root) return;
+    var root = document.createElement('div');
+    root.id = 'twKb';
+    root.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(8,10,14,.97);padding:16px 22px 20px;box-sizing:border-box;display:none;flex-direction:column;gap:10px;font-family:sans-serif;color:#fff;';
+    var top = document.createElement('div');
+    top.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:16px;';
+    var prev = document.createElement('div');
+    prev.style.cssText = 'flex:1;font-size:30px;line-height:1.3;padding:8px 14px;background:#1c2230;border-radius:8px;white-space:pre;overflow:hidden;min-height:22px;';
+    var hint = document.createElement('div');
+    hint.style.cssText = 'font-size:19px;color:#9aa4b5;white-space:nowrap;';
+    hint.textContent = 'Arrows: move   OK: type   Back: close';
+    top.appendChild(prev);
+    top.appendChild(hint);
+    root.appendChild(top);
+    kb.cells = [];
+    for (var r = 0; r < KB_ROWS.length; r++) {
+      var rowEl = document.createElement('div');
+      rowEl.style.cssText = 'display:flex;gap:8px;';
+      var rowCells = [];
+      for (var c = 0; c < KB_ROWS[r].length; c++) {
+        var key = KB_ROWS[r][c];
+        var cell = document.createElement('div');
+        cell.style.cssText = 'flex:1 1 0;height:8.2vh;min-height:60px;display:flex;align-items:center;justify-content:center;border-radius:10px;font-size:3.2vh;font-weight:600;background:#2a3142;';
+        cell.textContent = KB_LABEL[key] || key;
+        rowEl.appendChild(cell);
+        rowCells.push({ el: cell, key: key });
+      }
+      kb.cells.push(rowCells);
+      root.appendChild(rowEl);
+    }
+    kb.root = root;
+    kb.preview = prev;
+    try { document.body.appendChild(root); } catch (e) {}
+  }
+
+  function kbRefresh() {
+    if (!kb.root) return;
+    for (var r = 0; r < kb.cells.length; r++) {
+      for (var c = 0; c < kb.cells[r].length; c++) {
+        var cell = kb.cells[r][c];
+        var key = cell.key;
+        var bg = '#2a3142';
+        if (key === '{done}') bg = '#17803d';
+        else if (key === '{cancel}') bg = '#7a1f1f';
+        else if (key === '{shift}') bg = kb.shift ? '#c77700' : '#4a3a1a';
+        if (r === kb.r && c === kb.c) bg = '#0a84ff';
+        cell.el.style.background = bg;
+        cell.el.style.outline = (r === kb.r && c === kb.c) ? '4px solid #fff' : 'none';
+        if (key === '{shift}') cell.el.textContent = kb.shift ? 'shift' : 'SHIFT';
+      }
+    }
+    if (kb.preview) kb.preview.textContent = kb.text + '|';
+  }
+
+  function kbSetValue(v) {
+    var el = kb.el;
+    kb.text = String(v);
+    if (!el) { kbRefresh(); return; }
+    try { if (el.hasAttribute('readonly')) el.removeAttribute('readonly'); } catch (e) {}
+    try {
+      var proto = Object.getPrototypeOf(el), desc = null;
+      while (proto && !desc) {
+        desc = Object.getOwnPropertyDescriptor(proto, 'value');
+        if (!desc) proto = Object.getPrototypeOf(proto);
+      }
+      if (desc && desc.set) desc.set.call(el, kb.text); else el.value = kb.text;
+    } catch (e) { try { el.value = kb.text; } catch (e2) {} }
+    try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+    kbRefresh();
+  }
+
+  function kbOpen(el) {
+    if (!document.body) return;
+    kb.el = el;
+    kb.text = String(el.value || '');
+    kb.shift = false;
+    kb.r = 1; kb.c = 0;
+    try { if (el.hasAttribute('readonly')) el.removeAttribute('readonly'); } catch (e) {}
+    try { el.classList.add('input-active'); } catch (e) {}
+    buildKb();
+    if (kb.root) kb.root.style.display = 'flex';
+    kb.open = true;
+    kbRefresh();
+  }
+
+  function kbSubmit() {
+    var el = kb.el;
+    if (!el) return;
+    try {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    } catch (e) {}
+  }
+
+  function kbClose(submit) {
+    var el = kb.el;
+    kb.open = false;
+    if (kb.root) kb.root.style.display = 'none';
+    if (submit && el) setTimeout(kbSubmit, 60);
+    kb.el = null;
+    kb.text = '';
+  }
+
+  function kbPress(key) {
+    if (key === '{shift}') { kb.shift = !kb.shift; kbRefresh(); return; }
+    if (key === '{del}') { kbSetValue(kb.text.slice(0, -1)); return; }
+    if (key === '{clear}') { kbSetValue(''); return; }
+    if (key === '{space}') { kbSetValue(kb.text + ' '); return; }
+    if (key === '{cancel}') { kbClose(false); return; }
+    if (key === '{done}') { kbClose(true); return; }
+    if (kb.text.length >= 60) return;
+    var ch = kb.shift ? key.toUpperCase() : key;
+    if (kb.shift) { kb.shift = false; kbRefresh(); }
+    kbSetValue(kb.text + ch);
+  }
+
+  function kbHandle(e) {
+    var kc = e.keyCode || e.which || 0;
+    var key = String(e.key || '');
+    if (kc === 37 || key === 'ArrowLeft') { if (kb.c > 0) kb.c--; kbRefresh(); return; }
+    if (kc === 39 || key === 'ArrowRight') { if (kb.c < KB_ROWS[kb.r].length - 1) kb.c++; kbRefresh(); return; }
+    if (kc === 38 || key === 'ArrowUp') {
+      if (kb.r > 0) { kb.r--; if (kb.c > KB_ROWS[kb.r].length - 1) kb.c = KB_ROWS[kb.r].length - 1; }
+      kbRefresh(); return;
+    }
+    if (kc === 40 || key === 'ArrowDown') {
+      if (kb.r < KB_ROWS.length - 1) { kb.r++; if (kb.c > KB_ROWS[kb.r].length - 1) kb.c = KB_ROWS[kb.r].length - 1; }
+      kbRefresh(); return;
+    }
+    if (kc === 13 || key === 'Enter') { kbPress(KB_ROWS[kb.r][kb.c]); return; }
+    if (kc === 10009 || kc === 10182 || kc === 461 || kc === 27 || kc === 65385 || key === 'GoBack' || key === 'BrowserBack' || key === 'XF86Back' || key === 'Escape') { kbClose(false); return; }
+  }
+
   function onTvTextKey(e) {
     try {
       if (!e || e.isTrusted === false) return;
+      if (kb.open) {
+        try { e.preventDefault(); } catch (e2) {}
+        try { e.stopImmediatePropagation(); } catch (e2) {}
+        kbHandle(e);
+        return;
+      }
       var kc = e.keyCode || e.which || 0;
-      if (kc === 65376 || kc === 65385) return; // TV keyboard Done / Cancel
+      if (kc === 65376 || kc === 65385) return; // old TV keyboard keys
       if (!(kc === 13 || e.key === 'Enter')) return;
       var el = editableField(e.target) || editableField(document.activeElement);
       if (!el) return;
-      // Already typing: let the site submit / exit.
-      if (el.__twTvTyping === true && !el.hasAttribute('readonly')) return;
-      if (el.hasAttribute('readonly')) el.removeAttribute('readonly');
-      try { el.classList.add('input-active'); } catch (e2) {}
+      try { e.preventDefault(); } catch (e2) {}
       try { e.stopImmediatePropagation(); } catch (e2) {}
-      // Samsung Tizen opens its TV keyboard only when an editable box gets focus
-      // from a real user action. A focus set by script does not open it, and the
-      // box was focused while still read-only. So blur and focus again here,
-      // inside the real OK press.
-      el.__twTvBlurring = true;
-      try { el.blur(); } catch (e2) {}
-      el.__twTvBlurring = false;
-      el.__twTvTyping = true;
-      try { el.focus({ preventScroll: true }); } catch (e2) { try { el.focus(); } catch (e3) {} }
-      try {
-        var len = String(el.value || '').length;
-        if (typeof el.setSelectionRange === 'function') el.setSelectionRange(len, len);
-      } catch (e2) {}
-      // Do not preventDefault: the TV needs the real OK press to open its keyboard.
+      kbOpen(el);
     } catch (e3) {}
   }
-  function onTvTextBlur(e) {
-    try {
-      var el = editableField(e.target);
-      if (!el || el.__twTvBlurring === true) return; // our own blur before focus again
-      el.__twTvTyping = false;
-    } catch (e2) {}
-  }
   try { w.addEventListener('keydown', onTvTextKey, true); } catch (e) {}
-  try { w.addEventListener('focusout', onTvTextBlur, true); } catch (e) {}
 
   /* ---------------------------------------------------------------- */
   /* VPN relay routing (laptop relay on the local network)             */
