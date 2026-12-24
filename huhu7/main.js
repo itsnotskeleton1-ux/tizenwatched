@@ -66,20 +66,34 @@
       var kc = e.keyCode || e.which || 0;
       if (kc === 65376 || kc === 65385) return; // TV keyboard Done / Cancel
       if (!(kc === 13 || e.key === 'Enter')) return;
-      var el = editableField(e.target);
+      var el = editableField(e.target) || editableField(document.activeElement);
       if (!el) return;
-      if (el.__twTvTyping === true) return; // already typing: let the site submit / exit
-      el.__twTvTyping = true;
+      // Already typing: let the site submit / exit.
+      if (el.__twTvTyping === true && !el.hasAttribute('readonly')) return;
       if (el.hasAttribute('readonly')) el.removeAttribute('readonly');
       try { el.classList.add('input-active'); } catch (e2) {}
       try { e.stopImmediatePropagation(); } catch (e2) {}
+      // Samsung Tizen opens its TV keyboard only when an editable box gets focus
+      // from a real user action. A focus set by script does not open it, and the
+      // box was focused while still read-only. So blur and focus again here,
+      // inside the real OK press.
+      el.__twTvBlurring = true;
+      try { el.blur(); } catch (e2) {}
+      el.__twTvBlurring = false;
+      el.__twTvTyping = true;
+      try { el.focus({ preventScroll: true }); } catch (e2) { try { el.focus(); } catch (e3) {} }
+      try {
+        var len = String(el.value || '').length;
+        if (typeof el.setSelectionRange === 'function') el.setSelectionRange(len, len);
+      } catch (e2) {}
       // Do not preventDefault: the TV needs the real OK press to open its keyboard.
     } catch (e3) {}
   }
   function onTvTextBlur(e) {
     try {
       var el = editableField(e.target);
-      if (el) el.__twTvTyping = false;
+      if (!el || el.__twTvBlurring === true) return; // our own blur before focus again
+      el.__twTvTyping = false;
     } catch (e2) {}
   }
   try { w.addEventListener('keydown', onTvTextKey, true); } catch (e) {}
